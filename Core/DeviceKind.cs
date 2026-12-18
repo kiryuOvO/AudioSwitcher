@@ -17,12 +17,12 @@ namespace AudioSwitcher
         {
             string text = (name ?? "").ToLowerInvariant();
             if (text.Contains("耳机") || text.Contains("耳麦") || text.Contains("headset")
-                || text.Contains("headphone") || text.Contains("earphone") || text.Contains("hyperx"))
+                || text.Contains("headphone") || text.Contains("earphone"))
             {
                 return DeviceKind.Headset;
             }
-            if (text.Contains("nvidia") || text.Contains("hdmi") || text.Contains("display")
-                || text.Contains("显示器") || text.Contains("monitor") || text.Contains("2481w"))
+            if (text.Contains("显示器") || text.Contains("monitor") || text.Contains("hdmi")
+                || text.Contains("display") || text.Contains("nvidia") || text.Contains("amd"))
             {
                 return DeviceKind.Monitor;
             }

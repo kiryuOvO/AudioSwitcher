@@ -5,8 +5,8 @@ namespace AudioSwitcher
 {
     /// <summary>
     /// Turns verbose Windows endpoint names such as
-    /// "耳机 (HyperX Cloud Stinger Core Wireless DTS)" into concise UI labels such as
-    /// "HyperX 无线耳机". The complete name is still kept in the config file and used for
+    /// "耳机 (Example Headset Wireless DTS)" into concise UI labels such as
+    /// "Example 无线耳机". The complete name is still kept in the config file and used for
     /// device matching; this helper only affects what is drawn in the UI.
     /// </summary>
     internal static class DeviceDisplayNames
@@ -46,7 +46,7 @@ namespace AudioSwitcher
                 "USB", "Audio", "High", "Definition", "Digital", "Stereo", "Internal",
                 "Default", "Device", "Wireless", "Bluetooth", "Front", "Rear", "Side",
                 "Main", "Output", "Input", "Streaming", "Speakers", "Headphones",
-                "Headset", "Sound", "Technology", "AC97", "Realtek(R)", "Controller"
+                "Headset", "Sound", "Technology", "Controller"
             };
 
         public static string Shorten(string fullName)
@@ -61,7 +61,7 @@ namespace AudioSwitcher
             string qualifier;
             Split(input, out baseName, out qualifier);
 
-            // Nested names like "Digital Audio (S/PDIF) (Realtek(R) Audio)": peel the second
+            // Nested names like "Digital Audio (S/PDIF) (Example(R) Audio)": peel the second
             // parenthetical so the type keyword and the S/PDIF detail are both preserved.
             string detail = "";
             if (baseName.EndsWith(")", StringComparison.Ordinal) || baseName.EndsWith("）", StringComparison.Ordinal))
@@ -130,7 +130,7 @@ namespace AudioSwitcher
             }
 
             // Match the opening bracket that balances the final closing one, so nested
-            // parentheses such as "(S/PDIF) (Realtek(R) Audio)" are handled correctly.
+            // parentheses such as "(S/PDIF) (Example(R) Audio)" are handled correctly.
             int depth = 0;
             int open = -1;
             for (int i = value.Length - 1; i >= 0; i--)
@@ -195,7 +195,7 @@ namespace AudioSwitcher
                 return "";
             }
 
-            // "Realtek(R) Audio" / "Intel(R) Smart Sound ..." -> brand is the part before the first parenthesis.
+            // Explicit "Example(R) Audio" / "Vendor(R) Smart Sound ..." -> brand is the part before the first parenthesis.
             string cleaned = qualifier;
             int paren = cleaned.IndexOfAny(new[] { '(', '（' });
             if (paren > 0)

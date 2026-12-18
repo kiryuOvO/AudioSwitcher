@@ -22,7 +22,7 @@ namespace AudioSwitcher
                 return RunConfigSelfTest(args.Length > 1 ? args[1] : null);
             }
 
-            using (var mutex = new Mutex(true, "Local\\AudioSwitcher_LEOBOG_Hi8", out createdNew))
+            using (var mutex = new Mutex(true, "Local\\AudioSwitcher_SingleInstance", out createdNew))
             {
                 if (!createdNew)
                 {
@@ -67,28 +67,35 @@ namespace AudioSwitcher
                     AudioConfig config = AudioConfigStore.LoadFromFile(AudioConfigStore.ConfigFile, out error);
                     if (config == null)
                     {
-                        config = AudioDeviceManager.ResolveLegacyDefault();
+                        config = AudioDeviceManager.CreateDefaultConfig();
                         Console.WriteLine("CONFIG=not saved yet; resolved default pair without writing");
                     }
                     else
                     {
                         Console.WriteLine("CONFIG=" + AudioConfigStore.ConfigFile);
                     }
+                    if (config == null)
+                    {
+                        Console.WriteLine("NO_DEFAULT_PAIR: fewer than two active output devices");
+                    }
                     foreach (ActiveAudioDevice device in AudioDeviceManager.EnumActiveRenderDevices())
                     {
                         Console.WriteLine(string.Format("DEVICE|{0}|{1}|A={2}|B={3}",
                             device.Id, device.Name,
-                            string.Equals(device.Id, config.Primary.Id, StringComparison.OrdinalIgnoreCase),
-                            string.Equals(device.Id, config.Secondary.Id, StringComparison.OrdinalIgnoreCase)));
+                            config != null && string.Equals(device.Id, config.Primary.Id, StringComparison.OrdinalIgnoreCase),
+                            config != null && string.Equals(device.Id, config.Secondary.Id, StringComparison.OrdinalIgnoreCase)));
                     }
                     Console.WriteLine("DEFAULT=" + AudioDeviceManager.GetDefaultRenderDeviceId());
-                    Console.WriteLine("PRIMARY=" + config.Primary.Id + "|" + config.Primary.Name);
-                    Console.WriteLine("SECONDARY=" + config.Secondary.Id + "|" + config.Secondary.Name);
+                    if (config != null)
+                    {
+                        Console.WriteLine("PRIMARY=" + config.Primary.Id + "|" + config.Primary.Name);
+                        Console.WriteLine("SECONDARY=" + config.Secondary.Id + "|" + config.Secondary.Name);
+                    }
                     return 0;
                 }
 
                 string testFile = System.IO.Path.Combine(directory, "config-test.json");
-                AudioConfig sample = AudioConfigStore.CreateLegacyDefault();
+                AudioConfig sample = AudioConfigStore.CreateSampleConfig();
                 AudioConfigStore.SaveToFile(testFile, sample);
                 string err;
                 AudioConfig loaded = AudioConfigStore.LoadFromFile(testFile, out err);

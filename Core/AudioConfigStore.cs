@@ -7,13 +7,11 @@ namespace AudioSwitcher
 {
     /// <summary>
     /// Reads and writes the user's device pair. No registry or installation directory
-    /// state is used; a missing config file simply means "use the initial pair".
+    /// state is used; a missing config file simply means "pick a default pair from the
+    /// outputs that are active right now".
     /// </summary>
     internal static class AudioConfigStore
     {
-        private const string LegacyPrimaryId = "{0.0.0.00000000}.{03a2c771-4f46-41da-8624-4f78bcd4a513}";
-        private const string LegacySecondaryId = "{0.0.0.00000000}.{4fe88549-4ddb-4eed-851f-c158ec2a6154}";
-
         public static string ConfigDirectory
         {
             get
@@ -29,13 +27,13 @@ namespace AudioSwitcher
             get { return Path.Combine(ConfigDirectory, "config.json"); }
         }
 
-        /// <summary>The original hard-coded NVIDIA / HyperX pair, used for a smooth upgrade.</summary>
-        public static AudioConfig CreateLegacyDefault()
+        /// <summary>A synthetic pair for tests; it is not tied to any real audio endpoint.</summary>
+        public static AudioConfig CreateSampleConfig()
         {
             return new AudioConfig
             {
-                Primary = new AudioEndpointConfig { Id = LegacyPrimaryId, Name = "2481W · NVIDIA 显示器" },
-                Secondary = new AudioEndpointConfig { Id = LegacySecondaryId, Name = "HyperX 无线耳机" }
+                Primary = new AudioEndpointConfig { Id = "{sample-output-a}", Name = "Sample Output A" },
+                Secondary = new AudioEndpointConfig { Id = "{sample-output-b}", Name = "Sample Output B" }
             };
         }
 
@@ -50,9 +48,11 @@ namespace AudioSwitcher
         }
 
         /// <summary>
-        /// Loads the saved pair, or on first start migrates the original hard-coded
-        /// NVIDIA / HyperX pair to real endpoint IDs and writes it. If the file is
-        /// present but unreadable it is left untouched and the legacy pair is used.
+        /// Loads the saved pair. On first start, picks a default pair from the outputs
+        /// currently present (no device ID or model is hard-coded) and saves it. If the
+        /// file exists but is unreadable or invalid, it is left untouched and null is
+        /// returned with a message, so the app does not silently overwrite it.
+        /// Returns null when fewer than two active outputs are available.
         /// </summary>
         public static AudioConfig LoadOrInitialize(out string message)
         {
@@ -71,11 +71,21 @@ namespace AudioSwitcher
             AudioConfig config;
             try
             {
-                config = AudioDeviceManager.ResolveLegacyDefault();
+                config = AudioDeviceManager.CreateDefaultConfig();
             }
             catch (Exception ex)
             {
-                return CreateLegacyDefaultWithMessage("无法读取音频设备：" + ex.Message, out message);
+                message = "无法读取音频设备：" + ex.Message;
+                return null;
+            }
+
+            if (config == null)
+            {
+                if (message == null)
+                {
+                    message = "至少需要两个活动的音频输出设备，请在设置中选择";
+                }
+                return null;
             }
 
             if (error == null)
@@ -90,12 +100,6 @@ namespace AudioSwitcher
                 }
             }
             return config;
-        }
-
-        private static AudioConfig CreateLegacyDefaultWithMessage(string text, out string message)
-        {
-            message = text;
-            return CreateLegacyDefault();
         }
 
         /// <summary>Returns null when the file is absent, unreadable or invalid.</summary>

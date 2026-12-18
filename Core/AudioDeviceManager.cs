@@ -10,35 +10,8 @@ namespace AudioSwitcher
         public string Name { get; set; }
     }
 
-    /// <summary>Only used to describe the original hard-coded NVIDIA / HyperX pair during upgrade.</summary>
-    internal sealed class TargetDeviceSpec
-    {
-        public string PreferredId { get; set; }
-        public string[] Keywords { get; set; }
-        public DeviceKind Kind { get; set; }
-        public string Title { get; set; }
-    }
-
     internal static class AudioDeviceManager
     {
-        private static readonly TargetDeviceSpec[] LegacyTargets =
-        {
-            new TargetDeviceSpec
-            {
-                PreferredId = "{0.0.0.00000000}.{03a2c771-4f46-41da-8624-4f78bcd4a513}",
-                Keywords = new[] { "2481W", "NVIDIA High Definition Audio" },
-                Kind = DeviceKind.Monitor,
-                Title = "2481W · NVIDIA 显示器"
-            },
-            new TargetDeviceSpec
-            {
-                PreferredId = "{0.0.0.00000000}.{4fe88549-4ddb-4eed-851f-c158ec2a6154}",
-                Keywords = new[] { "HyperX" },
-                Kind = DeviceKind.Headset,
-                Title = "HyperX 无线耳机"
-            }
-        };
-
         public static ToggleResult ToggleTargetDevice(AudioConfig config)
         {
             try
@@ -85,77 +58,87 @@ namespace AudioSwitcher
         }
 
         /// <summary>
-        /// Builds the initial configuration from the original NVIDIA / HyperX pair, matching
-        /// their real, currently active endpoint IDs. Only devices that actually exist are
-        /// preferred; any missing slots are filled from the other active outputs, and only
-        /// if there are not enough real devices are the legacy entries kept as placeholders.
+        /// Builds the first-run configuration from whatever outputs are active right now.
+        /// No device ID or model name is baked in: prefer one monitor-like and one headset-like
+        /// output by type, otherwise take the first two available outputs in system order.
+        /// Returns null when fewer than two active outputs exist.
         /// </summary>
-        public static AudioConfig ResolveLegacyDefault()
+        public static AudioConfig CreateDefaultConfig()
         {
-            List<ActiveAudioDevice> active = EnumActiveRenderDevices();
-            return ResolveInitialConfig(active);
+            return CreateDefaultConfig(EnumActiveRenderDevices());
         }
 
-        private static AudioConfig ResolveInitialConfig(List<ActiveAudioDevice> active)
+        internal static AudioConfig CreateDefaultConfig(List<ActiveAudioDevice> active)
         {
-            var chosen = new List<AudioEndpointConfig>();
-
-            // 1. Keep the original pair when those devices exist (seen by stable endpoint ID or legacy keywords).
-            for (int i = 0; i < LegacyTargets.Length; i++)
+            if (active == null || active.Count < 2)
             {
-                ActiveAudioDevice dev = FindMatch(LegacyTargets[i], active);
-                if (dev != null)
-                {
-                    var endpoint = new AudioEndpointConfig { Id = dev.Id, Name = string.IsNullOrWhiteSpace(dev.Name) ? LegacyTargets[i].Title : dev.Name };
-                    if (!ContainsEndpoint(chosen, endpoint))
-                    {
-                        chosen.Add(endpoint);
-                    }
-                }
+                return null;
             }
 
-            // 2. Fill missing slots from other currently active outputs (important on first run
-            //    when the original NVIDIA / HyperX devices are not present at all).
+            var chosen = new List<ActiveAudioDevice>();
+            AddFirstOfKind(chosen, active, DeviceKind.Monitor);
+            AddFirstOfKind(chosen, active, DeviceKind.Headset);
+
+            // Not enough typed matches: fill from the remaining outputs in system order.
             foreach (ActiveAudioDevice dev in active)
             {
                 if (chosen.Count >= 2)
                 {
                     break;
                 }
-                var endpoint = new AudioEndpointConfig { Id = dev.Id, Name = string.IsNullOrWhiteSpace(dev.Name) ? "未知音频设备" : dev.Name };
-                if (!ContainsEndpoint(chosen, endpoint))
+                if (!ContainsDeviceId(chosen, dev.Id))
                 {
-                    chosen.Add(endpoint);
+                    chosen.Add(dev);
                 }
             }
 
-            // 3. Not enough real devices (e.g. only one is connected): keep legacy entries as placeholders.
-            for (int i = 0; i < LegacyTargets.Length && chosen.Count < 2; i++)
+            if (chosen.Count < 2)
             {
-                var endpoint = new AudioEndpointConfig { Id = LegacyTargets[i].PreferredId, Name = LegacyTargets[i].Title };
-                if (!ContainsEndpoint(chosen, endpoint))
-                {
-                    chosen.Add(endpoint);
-                }
+                return null;
             }
 
             return new AudioConfig
             {
-                Primary = chosen[0],
-                Secondary = chosen[1]
+                Primary = ToEndpoint(chosen[0]),
+                Secondary = ToEndpoint(chosen[1])
             };
         }
 
-        private static bool ContainsEndpoint(List<AudioEndpointConfig> list, AudioEndpointConfig candidate)
+        private static void AddFirstOfKind(List<ActiveAudioDevice> chosen, List<ActiveAudioDevice> active, DeviceKind kind)
         {
-            foreach (AudioEndpointConfig item in list)
+            if (chosen.Count >= 2)
             {
-                if (string.Equals(item.Id, candidate.Id, StringComparison.OrdinalIgnoreCase))
+                return;
+            }
+            foreach (ActiveAudioDevice dev in active)
+            {
+                if (DeviceKinds.FromName(dev.Name) == kind && !ContainsDeviceId(chosen, dev.Id))
+                {
+                    chosen.Add(dev);
+                    return;
+                }
+            }
+        }
+
+        private static bool ContainsDeviceId(List<ActiveAudioDevice> chosen, string id)
+        {
+            foreach (ActiveAudioDevice item in chosen)
+            {
+                if (string.Equals(item.Id, id, StringComparison.OrdinalIgnoreCase))
                 {
                     return true;
                 }
             }
             return false;
+        }
+
+        private static AudioEndpointConfig ToEndpoint(ActiveAudioDevice device)
+        {
+            return new AudioEndpointConfig
+            {
+                Id = device.Id,
+                Name = string.IsNullOrWhiteSpace(device.Name) ? "未知音频设备" : device.Name
+            };
         }
 
         public static int RunSelfTest()
@@ -169,32 +152,6 @@ namespace AudioSwitcher
             string after2 = GetDefaultRenderDeviceId();
             Console.WriteLine("ORIG=" + origId + " AFTER1=" + after1 + " RESTORED=" + after2);
             return (res1.Success && restored && string.Equals(origId, after2, StringComparison.OrdinalIgnoreCase)) ? 0 : 1;
-        }
-
-        private static ActiveAudioDevice FindMatch(TargetDeviceSpec spec, List<ActiveAudioDevice> active)
-        {
-            ActiveAudioDevice byId = FindEndpointById(active, spec.PreferredId);
-            if (byId != null)
-            {
-                return byId;
-            }
-            foreach (ActiveAudioDevice dev in active)
-            {
-                bool allMatched = true;
-                foreach (string kw in spec.Keywords)
-                {
-                    if (dev.Name.IndexOf(kw, StringComparison.OrdinalIgnoreCase) < 0)
-                    {
-                        allMatched = false;
-                        break;
-                    }
-                }
-                if (allMatched)
-                {
-                    return dev;
-                }
-            }
-            return null;
         }
 
         private static ActiveAudioDevice FindEndpointById(List<ActiveAudioDevice> active, string id)

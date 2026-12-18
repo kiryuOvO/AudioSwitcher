@@ -38,9 +38,15 @@ namespace AudioSwitcher
 
         public SettingsForm(AudioConfig current)
         {
+            // current may be null on first run (fewer than two outputs): the boxes then
+            // pre-select the first two active outputs so the user can save immediately.
             if (current == null)
             {
-                current = AudioConfigStore.CreateLegacyDefault();
+                current = new AudioConfig
+                {
+                    Primary = new AudioEndpointConfig(),
+                    Secondary = new AudioEndpointConfig()
+                };
             }
 
             Text = "切换设备设置";
@@ -74,9 +80,10 @@ namespace AudioSwitcher
             Controls.Add(hint);
 
             List<EndpointChoice> choices = BuildChoices(current);
+            int activeCount = choices.FindAll(c => c.IsActive).Count;
 
-            _primaryBox = CreateDeviceBox(choices, current.Primary);
-            _secondaryBox = CreateDeviceBox(choices, current.Secondary);
+            _primaryBox = CreateDeviceBox(choices, current.Primary, activeCount >= 1 ? 0 : -1);
+            _secondaryBox = CreateDeviceBox(choices, current.Secondary, activeCount >= 2 ? 1 : -1);
 
             Controls.Add(CreateLabel("设备 A", 22, 115));
             _primaryBox.Location = new Point(86, 111);
@@ -128,7 +135,7 @@ namespace AudioSwitcher
             };
         }
 
-        private ComboBox CreateDeviceBox(List<EndpointChoice> choices, AudioEndpointConfig selected)
+        private ComboBox CreateDeviceBox(List<EndpointChoice> choices, AudioEndpointConfig selected, int fallbackIndex)
         {
             var box = new ComboBox
             {
@@ -141,10 +148,19 @@ namespace AudioSwitcher
                 box.Items.Add(choice);
             }
 
-            int selectedIndex = choices.FindIndex(c => string.Equals(c.Id, selected.Id, StringComparison.OrdinalIgnoreCase));
+            int selectedIndex = -1;
+            if (selected != null && !string.IsNullOrWhiteSpace(selected.Id))
+            {
+                selectedIndex = choices.FindIndex(c => string.Equals(c.Id, selected.Id, StringComparison.OrdinalIgnoreCase));
+            }
             if (selectedIndex >= 0)
             {
                 box.SelectedIndex = selectedIndex;
+            }
+            else if (fallbackIndex >= 0 && fallbackIndex < choices.Count)
+            {
+                // No saved pair yet: pre-select two different active outputs so "保存" works immediately.
+                box.SelectedIndex = fallbackIndex;
             }
             else if (box.Items.Count > 0)
             {

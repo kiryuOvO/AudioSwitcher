@@ -91,10 +91,21 @@ namespace AudioSwitcher
                     Title = configMessage
                 });
             }
+
+            if (_config == null)
+            {
+                // First run with fewer than two active outputs (or an invalid saved config):
+                // nothing can be toggled yet, so open the settings dialog once the message loop runs.
+                _invokeForm.BeginInvoke((Action)ShowSettings);
+            }
         }
 
         private string BuildTooltip()
         {
+            if (_config == null)
+            {
+                return "静音键切换音频输出（尚未选择设备，请右击设置）";
+            }
             string text = string.Format("静音键切换：{0} ↔ {1}",
                 ShortName(_config.Primary), ShortName(_config.Secondary));
             // NotifyIcon.Text is limited to 63 characters on .NET Framework.
@@ -158,6 +169,18 @@ namespace AudioSwitcher
                 return;
             }
             _lastToggleTick = now;
+
+            if (_config == null)
+            {
+                _osdForm.ShowNotification(new ToggleResult
+                {
+                    Success = false,
+                    Kind = DeviceKind.Error,
+                    Subtitle = "尚未选择切换设备",
+                    Title = "请右键托盘图标打开“切换设备设置”"
+                });
+                return;
+            }
 
             ToggleResult result = AudioDeviceManager.ToggleTargetDevice(_config);
             _osdForm.ShowNotification(result);
