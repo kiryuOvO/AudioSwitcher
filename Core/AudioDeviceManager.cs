@@ -59,9 +59,10 @@ namespace AudioSwitcher
 
         /// <summary>
         /// Builds the first-run configuration from whatever outputs are active right now.
-        /// No device ID or model name is baked in: prefer one monitor-like and one headset-like
-        /// output by type, otherwise take the first two available outputs in system order.
-        /// Returns null when fewer than two active outputs exist.
+        /// No specific device ID is hard-coded: prefer the sound-card output (Realtek first)
+        /// as Primary and a headset as Secondary, then fill any missing slot from the
+        /// remaining outputs in system order. Returns null when fewer than two active
+        /// outputs exist.
         /// </summary>
         public static AudioConfig CreateDefaultConfig()
         {
@@ -76,10 +77,36 @@ namespace AudioSwitcher
             }
 
             var chosen = new List<ActiveAudioDevice>();
-            AddFirstOfKind(chosen, active, DeviceKind.Monitor);
-            AddFirstOfKind(chosen, active, DeviceKind.Headset);
 
-            // Not enough typed matches: fill from the remaining outputs in system order.
+            // 1. Sound-card output: prefer a Realtek analog/digital output, then any generic
+            //    speakers output (but not a monitor / HDMI output).
+            ActiveAudioDevice soundCard = FindFirst(active, chosen, delegate(ActiveAudioDevice dev)
+            {
+                return DeviceKinds.IsSoundCard(dev.Name) && DeviceKinds.MentionsRealtek(dev.Name);
+            });
+            if (soundCard == null)
+            {
+                soundCard = FindFirst(active, chosen, delegate(ActiveAudioDevice dev)
+                {
+                    return DeviceKinds.IsSoundCard(dev.Name);
+                });
+            }
+            if (soundCard != null)
+            {
+                chosen.Add(soundCard);
+            }
+
+            // 2. Headset.
+            ActiveAudioDevice headset = FindFirst(active, chosen, delegate(ActiveAudioDevice dev)
+            {
+                return DeviceKinds.IsHeadset(dev.Name);
+            });
+            if (headset != null)
+            {
+                chosen.Add(headset);
+            }
+
+            // 3. Fill any missing slot from the remaining outputs in system order.
             foreach (ActiveAudioDevice dev in active)
             {
                 if (chosen.Count >= 2)
@@ -104,20 +131,17 @@ namespace AudioSwitcher
             };
         }
 
-        private static void AddFirstOfKind(List<ActiveAudioDevice> chosen, List<ActiveAudioDevice> active, DeviceKind kind)
+        private static ActiveAudioDevice FindFirst(List<ActiveAudioDevice> active, List<ActiveAudioDevice> chosen,
+            Func<ActiveAudioDevice, bool> predicate)
         {
-            if (chosen.Count >= 2)
-            {
-                return;
-            }
             foreach (ActiveAudioDevice dev in active)
             {
-                if (DeviceKinds.FromName(dev.Name) == kind && !ContainsDeviceId(chosen, dev.Id))
+                if (predicate(dev) && (chosen == null || !ContainsDeviceId(chosen, dev.Id)))
                 {
-                    chosen.Add(dev);
-                    return;
+                    return dev;
                 }
             }
+            return null;
         }
 
         private static bool ContainsDeviceId(List<ActiveAudioDevice> chosen, string id)
